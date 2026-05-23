@@ -226,6 +226,17 @@ type Config struct {
 	// RTDT sessions.
 	RTDTRandomStreamHandler rtdtclient.StreamHandler
 
+	// RTDTAudioStreamHandler, when non-nil, replaces the built-in audio
+	// playback handler. Useful for headless clients that forward Opus
+	// frames to a different transport (e.g. a WebSocket bridge) rather
+	// than playing them on a local audio device.
+	RTDTAudioStreamHandler rtdtclient.StreamHandler
+
+	// RTDTChatStreamHandler, when non-nil, replaces the built-in chat
+	// handler that stores messages in the live session. Useful for clients
+	// that route chat to an external store/stream.
+	RTDTChatStreamHandler rtdtclient.StreamHandler
+
 	// TrackRTDTChatMessages makes the client store received messages in the
 	// live session structure, while an RTDT session is live. This may
 	// be set to true when user code does not track chat messages itself.
@@ -556,14 +567,23 @@ func New(cfg Config) (*Client, error) {
 		rtLiveSessions: make(map[zkidentity.ShortID]*liveRTDTSession),
 	}
 
+	audioHandler := c.rtdtAudioStreamHandler
+	if cfg.RTDTAudioStreamHandler != nil {
+		audioHandler = cfg.RTDTAudioStreamHandler
+	}
+	chatHandler := c.rtdtHandleChatMsgReceived
+	if cfg.RTDTChatStreamHandler != nil {
+		chatHandler = cfg.RTDTChatStreamHandler
+	}
+
 	c.rtc, err = rtdtclient.New(
 		rtdtclient.WithLogger(cfg.logger("RTDT")),
 		rtdtclient.WithConnContext(c.ctx),
 		rtdtclient.WithIgnoreUnkeyedPeers(true),
 		rtdtclient.WithNewPeerCallback(c.newRTDTPeer),
 		rtdtclient.WithRandomStreamHandler(cfg.RTDTRandomStreamHandler),
-		rtdtclient.WithAudioStreamHandler(c.rtdtAudioStreamHandler),
-		rtdtclient.WithChatStreamHandler(c.rtdtHandleChatMsgReceived),
+		rtdtclient.WithAudioStreamHandler(audioHandler),
+		rtdtclient.WithChatStreamHandler(chatHandler),
 		rtdtclient.WithPingRTTCalculated(ntfns.notifyRTDTRTTCalculated),
 		rtdtclient.WithPingOnConnect(),
 		rtdtclient.WithBytesWrittenCallback(func(sess *rtdtclient.Session, n int) {
